@@ -12,6 +12,7 @@
 <body>
   <main id="top">
     <section class="hero" aria-labelledby="hero-title">
+      <span class="github-placeholder">GitHub</span>
       <h1 id="hero-title" class="hero-title" aria-label="Warped Benchy Generator"><canvas id="logo-canvas" class="logo-canvas" aria-hidden="true"></canvas></h1>
     </section>
     <section id="make" class="make-section" aria-label="Create a Benchy">
@@ -28,20 +29,20 @@
         </section>
         <aside class="panel" aria-label="STL deformation settings">
           <div class="random-section"><h2>Warp &amp; bend.</h2><button id="randomize" class="random-button" type="button" disabled><span>Randomize</span><span aria-hidden="true">✳</span></button></div>
+          <div class="bottom-section"><label class="bottom-control"><span>Bottom</span><select id="bottom-mode"><option value="none">None</option><option value="flat" selected>Keep bottom flat</option><option value="cut">Cut by bottom</option></select></label></div>
           <details class="advanced"><summary>Fine-tune <span>＋</span></summary><section class="effect-section" aria-labelledby="effect-title">
             <div class="section-title"><h3 id="effect-title">Effects</h3><button id="reset-settings" class="quiet" type="button" disabled>Reset</button></div>
             <fieldset id="parameters" disabled aria-label="Effect settings">
               <div class="add-effect"><select id="effect-kind" aria-label="Choose an effect"><option value="wave">Wave</option><option value="twist">Twist</option></select><button id="add-effect" type="button">Add</button></div>
-              <label class="bottom-control"><span>Bottom</span><select id="bottom-mode"><option value="none">None</option><option value="flat" selected>Keep bottom flat</option><option value="cut">Cut by bottom</option></select></label>
               <p id="effect-order" class="effect-order" hidden>Effects are applied from top to bottom</p><div id="effect-list"></div>
             </fieldset>
           </section></details>
           <section class="export-section" aria-label="STL export"><div id="export-report" class="export-report" hidden></div><div class="export-actions"><button id="export" class="primary" type="button" disabled>Export STL</button><button id="share-settings" type="button" disabled>Copy link</button></div><p class="format">Binary STL <span aria-hidden="true">·</span> Coordinates in mm</p></section>
-          <div class="file-actions"><button id="load-sample" class="quiet" type="button">Load Benchy</button><button id="open-file" type="button">Open STL</button><input id="file-input" type="file" accept=".stl,model/stl,application/sla" hidden></div>
+          <div class="file-actions"><button id="load-sample" class="quiet" type="button">Load Benchy</button><button id="open-file" type="button">Load STL</button><input id="file-input" type="file" accept=".stl,model/stl,application/sla" hidden></div>
         </aside>
       </div>
     </section>
-    <footer class="page-footer"><a href="https://www.3dbenchy.com/license/" target="_blank" rel="noopener">3DBenchy · CC0</a></footer>
+    <footer class="page-footer"><a class="footer-credit" href="https://5z6p.com" target="_blank" rel="noopener">(c) hsgw, 5z6p Instruments</a><a class="footer-license" href="https://www.3dbenchy.com/" target="_blank" rel="noopener">3DBenchy - licensed under CC0</a></footer>
   </main>
   <dialog id="share-dialog" aria-labelledby="share-title">
     <form method="dialog">

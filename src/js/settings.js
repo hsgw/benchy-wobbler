@@ -82,11 +82,12 @@ export function randomEffects(random = Math.random) {
   const roll = (min, max) => min + Math.floor(random() * (max - min + 1));
   const count = roll(1, 3);
   return Array.from({ length: count }, (_, index) => {
+    const axis = random() < .12 ? 'x' : 'z';
     if (index > 0 && random() < .55) {
-      return { kind: 'twist', enabled: true, angle: roll(25, 100) * (random() < .5 ? -1 : 1) };
+      return { kind: 'twist', enabled: true, axis, angle: roll(25, 100) * (random() < .5 ? -1 : 1) };
     }
     return {
-      kind: 'wave', enabled: true, amplitude: roll(24, 68) / 4,
+      kind: 'wave', enabled: true, axis, amplitude: roll(24, 68) / 4,
       cycles: roll(3, 10) / 4, direction: roll(-180, 180), phase: roll(0, 359)
     };
   });

@@ -41,7 +41,6 @@ let applying;
 let applyFrame = 0;
 let exportTicket = 0;
 let checking;
-let download;
 let statusTimer = 0;
 let urlTimer = 0;
 let failed = false;
@@ -84,6 +83,7 @@ function showStatus(message = '', toast = false, duration = 0) {
 function refresh() {
   const ready = Boolean(model) && !loading && !failed;
   ui.fields.disabled = !ready;
+  ui.bottom.disabled = !ready;
   ui.camera.disabled = !ready;
   ui.reset.disabled = !ready;
   ui.randomize.disabled = !ready || !model.bounds.size[2];
@@ -97,7 +97,7 @@ function refresh() {
   ui.open.disabled = failed;
   ui.sample.disabled = failed;
   ui.export.disabled = !ready || Boolean(checking) || (activeView === 'warped' && appliedRevision !== revision);
-  ui.export.textContent = checking ? 'Checking mesh…' : download ? 'Save despite warnings' :
+  ui.export.textContent = checking ? 'Checking mesh…' :
     activeView === 'original' ? 'Export original STL' : 'Export STL';
   if (!model) return;
   const dimensions = activeView === 'original' ? model.bounds : model.warpedBounds ?? model.bounds;
@@ -107,7 +107,6 @@ function refresh() {
 
 function clearExport() {
   exportTicket++;
-  download = null;
   ui.report.hidden = true;
   ui.report.replaceChildren();
 }
@@ -350,7 +349,7 @@ async function loadModel(name, read) {
 function loadFailed(message) {
   loading = false;
   ui.name.textContent = model?.name ?? 'STL model';
-  if (!model) ui.info.textContent = 'Open an STL or load Benchy';
+  if (!model) ui.info.textContent = 'Load an STL or load Benchy';
   showStatus(message, Boolean(model));
   refresh();
   applyLatest();
@@ -391,12 +390,6 @@ function saveBinary(buffer, name) {
 
 function exportCurrentModel() {
   if (ui.export.disabled || !model) return;
-  if (download) {
-    saveBinary(download.buffer, download.name);
-    download = null;
-    refresh();
-    return;
-  }
   ui.report.hidden = true;
   const selectedEffects = [...new Set(activeEffects(effects).map(effect => effect.kind))];
   const suffix = activeView === 'original' || !selectedEffects.length ? 'original' : selectedEffects.join('-');
@@ -417,13 +410,10 @@ function finishExport(report, buffer, name) {
   if (report.intersection === 'also-in-source') warnings.push('Possible self-intersections were also found in the original model.');
   if (report.intersection === 'incomplete') warnings.push('The self-intersection check timed out.');
   if (report.limited) warnings.push('The triangle limit was reached; some deformations may appear coarse.');
-  if (!warnings.length) {
-    saveBinary(buffer, name);
-    return;
-  }
-  download = { buffer, name };
+  saveBinary(buffer, name);
+  if (!warnings.length) return;
   const heading = document.createElement('p');
-  heading.textContent = 'Mesh check before export';
+  heading.textContent = 'Mesh check';
   const list = document.createElement('ul');
   for (const warning of warnings) {
     const item = document.createElement('li');
