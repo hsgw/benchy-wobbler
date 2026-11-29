@@ -55,6 +55,7 @@ npm run preview
 
 ```text
 ├── index.html          画面の構造とエントリーポイント
+├── public/             共有画像と同梱ライセンス
 ├── src/
 │   ├── assets/         サンプル STL
 │   ├── js/             操作、表示、メッシュ処理、設定
@@ -62,7 +63,6 @@ npm run preview
 ├── package.json        npm の依存関係とコマンド
 ├── package-lock.json   依存関係のバージョン固定
 ├── vite.config.js      Vite の設定
-├── .openai/            ホスティング設定
 └── dist/               ビルド時に生成される配信用ファイル
 ```
 
@@ -72,4 +72,4 @@ npm run preview
 
 同梱の 3DBenchy STL は CC0 で配布されています。詳細は [3DBenchy ライセンス](https://www.3dbenchy.com/license/)を参照してください。
 
-Three.js と three-mesh-bvh のライセンスは、インストール後の `node_modules/three/` と `node_modules/three-mesh-bvh/` にあります。
+Three.js と three-mesh-bvh のライセンスは [THIRD_PARTY_LICENSES.txt](public/THIRD_PARTY_LICENSES.txt) にあります。
