@@ -103,7 +103,7 @@ export function createView(host) {
       controls.target.x = scale * ((min[0] + max[0] - bounds.min[0] - bounds.max[0]) / 2);
       controls.target.y = scale * ((min[1] + max[1] - bounds.min[1] - bounds.max[1]) / 2);
     }
-    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(Math.cos(THREE.MathUtils.degToRad(65)), Math.sin(THREE.MathUtils.degToRad(65)), Math.tan(THREE.MathUtils.degToRad(15))).normalize(), distance);
+    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(0, 1, 0), distance);
     controls.maxDistance = Math.max(850, distance * 2);
     controls.update();
     render();
