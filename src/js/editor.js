@@ -22,7 +22,7 @@ const worker = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 
 
 let preview;
 try {
-  preview = createView(ui.scene);
+  preview = createView(ui.scene, cancelViewRotation);
 } catch {
   ui.camera.hidden = true;
 }
@@ -45,8 +45,18 @@ let statusTimer = 0;
 let urlTimer = 0;
 let failed = false;
 // Shared links must keep their encoded settings instead of being randomized.
-let autoRandomPending = !['f', 'p'].some(key => new URL(window.location.href).searchParams.has(key));
+const hasSharedSettings = ['f', 'p'].some(key => new URL(window.location.href).searchParams.has(key));
+let autoRandomPending = !hasSharedSettings;
 let autoRandomTimer;
+let initialSpinTimer;
+let initialSpinRevision = 0;
+let viewInteracted = false;
+function cancelViewRotation() {
+  viewInteracted = true;
+  clearTimeout(initialSpinTimer);
+  initialSpinRevision = 0;
+  preview?.stopAutoRotate();
+}
 function cancelAutoRandom() {
   if (!autoRandomPending) return;
   autoRandomPending = false;
@@ -67,6 +77,7 @@ function scheduleInitialRandom() {
       if (!autoRandomPending || ui.randomize.disabled) return;
       autoRandomPending = false;
       replaceSettings({ bottom: ui.bottom.value, effects: randomEffects() });
+      initialSpinRevision = revision;
     }, 650);
   }, 500);
 }
@@ -447,6 +458,7 @@ worker.addEventListener('message', ({ data }) => {
       settingsChanged(false);
     } else {
       restoreSettings();
+      if (hasSharedSettings && !viewInteracted) initialSpinRevision = revision;
     }
   }
   if (data.type === 'warped' && data.model === model?.id) {
@@ -462,6 +474,11 @@ worker.addEventListener('message', ({ data }) => {
     }
     refresh();
     if (data.revision === revision && autoRandomPending) scheduleInitialRandom();
+    if (data.revision === revision && data.revision === initialSpinRevision) {
+      initialSpinRevision = 0;
+      clearTimeout(initialSpinTimer);
+      initialSpinTimer = setTimeout(() => preview?.startAutoRotate(), 1000);
+    }
     applyLatest();
   }
   if (data.type === 'exported' && data.ticket === checking?.id) {
@@ -497,7 +514,7 @@ ui.file.addEventListener('change', () => {
   openFile(ui.file.files[0]);
   ui.file.value = '';
 });
-ui.camera.addEventListener('click', () => preview?.resetCamera());
+ui.camera.addEventListener('click', () => { cancelViewRotation(); preview?.resetCamera(); });
 ui.reset.addEventListener('click', () => {
   ui.effectKind.value = 'wave';
   replaceSettings(defaultSettings());

@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const CANONICAL_SIZE = 60;
 
-export function createView(host) {
+export function createView(host, onViewInteraction = () => {}) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -22,6 +22,8 @@ export function createView(host) {
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = false;
+  controls.autoRotateSpeed = 2.4;
+  controls.addEventListener('start', onViewInteraction);
   controls.zoomToCursor = true;
   controls.minDistance = 12;
   controls.maxDistance = 850;
@@ -65,6 +67,9 @@ export function createView(host) {
   let activeView = 'warped';
   let frame = 0;
   let morphFrame = 0;
+  let rotationFrame = 0;
+  let rotationTime = 0;
+  let rotationRequested = false;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
   function render(shadow = false) {
@@ -76,6 +81,34 @@ export function createView(host) {
     });
   }
   controls.addEventListener('change', () => render());
+  function pauseAutoRotate() {
+    controls.autoRotate = false;
+    cancelAnimationFrame(rotationFrame);
+    rotationFrame = 0;
+    rotationTime = 0;
+  }
+  function stopAutoRotate() {
+    rotationRequested = false;
+    pauseAutoRotate();
+  }
+  function startAutoRotate() {
+    if (reducedMotion.matches || !model.visible) return;
+    rotationRequested = true;
+    if (rotationFrame || document.hidden) return;
+    controls.autoRotate = true;
+    function rotate(time) {
+      const delta = rotationTime ? Math.min((time - rotationTime) / 1000, .1) : 0;
+      rotationTime = time;
+      if (delta) controls.update(delta);
+      rotationFrame = requestAnimationFrame(rotate);
+    }
+    rotationFrame = requestAnimationFrame(rotate);
+  }
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopAutoRotate(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseAutoRotate();
+    else if (rotationRequested) startAutoRotate();
+  });
 
   function panelOverlap() {
     const panel = document.querySelector('.panel');
@@ -140,6 +173,7 @@ export function createView(host) {
       default: return;
     }
     event.preventDefault();
+    onViewInteraction();
     camera.position.copy(controls.target).add(offset);
     controls.update();
     render();
@@ -277,7 +311,7 @@ export function createView(host) {
         display();
       }
     },
-    resetCamera
+    resetCamera, startAutoRotate, stopAutoRotate
   };
 }
 
