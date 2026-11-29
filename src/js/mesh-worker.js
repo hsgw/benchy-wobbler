@@ -1,4 +1,5 @@
 import { activeEffects, boundsOf, countDegenerate, readStl, refineMesh, topologyOf, warp, writeStl } from './mesh.js';
+import { cutAtFloor } from './mesh-cut.js';
 import { checkIntersections } from './mesh-check.js';
 
 let source;
@@ -42,29 +43,49 @@ self.addEventListener('message', ({ data: message }) => {
         const totalTurn = effects.reduce((sum, effect) => sum + (effect.kind === 'twist' ? Math.abs(effect.angle) : 0), 0);
         const maxCycles = effects.reduce((max, effect) => effect.kind === 'wave' ? Math.max(max, effect.cycles) : max, 0);
         const layers = Math.max(42, 14 * Math.ceil(maxCycles), 42 * 2 ** Math.ceil(Math.log2(totalTurn / (42 * 8))));
-        if (layers > 42) {
-          geometryKey = String(layers);
+        const longitudinal = effects.some(effect => effect.axis === 'x');
+        if (layers > 42 || longitudinal) {
+          geometryKey = `${layers}${longitudinal ? '-x' : ''}`;
           if (source.customMesh?.key !== geometryKey) {
-            source.customMesh = { key: geometryKey, mesh: refineMesh(source.input, layers) };
+            const verticalMesh = layers === 42 ? source : refineMesh(source.input, layers);
+            let refined = verticalMesh;
+            if (longitudinal) {
+              const along = refineMesh(verticalMesh, layers, 0);
+              refined = { ...along, limited: verticalMesh.limited || along.limited };
+            }
+            source.customMesh = { key: geometryKey, mesh: refined };
           }
           mesh = source.customMesh.mesh;
         }
       }
-      const positions = warp(mesh.positions, source.bounds, settings);
-      if (!positions.every(Number.isFinite)) throw new Error('変形後の座標がSTLの範囲を超えています。');
-      applied = { positions, indices: mesh.indices, limited: mesh.limited, revision };
+      let positions = warp(mesh.positions, source.bounds, settings);
+      if (!positions.every(Number.isFinite)) throw new Error('Deformed coordinates exceed the STL range.');
+      let previousPositions = applied?.settings
+        ? warp(mesh.positions, source.bounds, applied.settings)
+        : mesh.positions.slice();
+      let basePositions = mesh.positions.slice();
+      let outputIndices = mesh.indices;
+      if (settings.bottom === 'cut') {
+        const cut = cutAtFloor(positions, mesh.indices, source.bounds.min[2], basePositions, previousPositions);
+        positions = cut.positions;
+        basePositions = cut.basePositions;
+        previousPositions = cut.previousPositions;
+        outputIndices = cut.indices;
+        geometryKey = `cut-${revision}`;
+      }
+      applied = { positions, indices: outputIndices, limited: mesh.limited, revision, settings };
       const preview = positions.slice();
-      const indices = geometryKey === message.geometryKey ? null : mesh.indices.slice();
-      const transfer = indices ? [preview.buffer, indices.buffer] : [preview.buffer];
+      const indices = geometryKey === message.geometryKey ? null : outputIndices.slice();
+      const transfer = indices ? [preview.buffer, basePositions.buffer, previousPositions.buffer, indices.buffer] : [preview.buffer, basePositions.buffer, previousPositions.buffer];
       self.postMessage({
-        type: 'warped', model, revision, geometryKey, positions: preview, indices, bounds: boundsOf(positions),
+        type: 'warped', model, revision, geometryKey, positions: preview, basePositions, previousPositions, indices, bounds: boundsOf(positions),
         limited: mesh.limited
       }, transfer);
       return;
     }
     if (type === 'export') {
       const original = message.view === 'original';
-      if (!original && applied?.revision !== revision) throw new Error('変形が完了してから書き出してください。');
+      if (!original && applied?.revision !== revision) throw new Error('Wait for the deformation to finish before exporting.');
       const positions = original ? source.input.positions : applied.positions;
       const indices = original ? source.input.indices : applied.indices;
       const { bounds, scale } = source;
@@ -78,7 +99,7 @@ self.addEventListener('message', ({ data: message }) => {
       }
       const buffer = writeStl(positions, indices);
       const report = {
-        ...source.topology, degenerate, inputDegenerate: source.inputDegenerate, intersection,
+        ...(original || applied.settings.bottom !== 'cut' ? source.topology : topologyOf(indices)), degenerate, inputDegenerate: source.inputDegenerate, intersection,
         limited: !original && applied.limited, original
       };
       self.postMessage({ type: 'exported', model, revision, ticket: message.ticket, buffer, report }, [buffer]);

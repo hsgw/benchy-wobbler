@@ -21,7 +21,7 @@ function edgeKey(a, b) {
 }
 
 export function readStl(buffer) {
-  if (buffer.byteLength > MAX_BYTES) throw new Error('64 MB以下のSTLを選んでください。');
+  if (buffer.byteLength > MAX_BYTES) throw new Error('Choose an STL file of 64 MB or less.');
 
   const data = new DataView(buffer);
   const binaryCount = data.byteLength >= 84 ? data.getUint32(80, true) : 0;
@@ -31,7 +31,7 @@ export function readStl(buffer) {
   const binary = binaryLength === data.byteLength ||
     (!looksAscii && binaryLength < data.byteLength);
   if (binary && binaryCount > MAX_TRIANGLES) {
-    throw new Error('120万面以下のSTLを選んでください。');
+    throw new Error('Choose an STL with no more than 1.2 million triangles.');
   }
 
   const points = [];
@@ -42,7 +42,7 @@ export function readStl(buffer) {
     y = Math.fround(y);
     z = Math.fround(z);
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-      throw new Error('STLに無効な頂点座標があります。');
+      throw new Error('The STL contains invalid vertex coordinates.');
     }
     const key = `${x},${y},${z}`;
     const index = vertices.get(key);
@@ -69,25 +69,25 @@ export function readStl(buffer) {
     const vertex = new RegExp(`\\bvertex\\s+(${NUMBER})\\s+(${NUMBER})\\s+(${NUMBER})(?=\\s|$)`, 'gi');
     let facetCount = 0;
     for (const _ of stl.matchAll(facet)) {
-      if (++facetCount > MAX_TRIANGLES) throw new Error('120万面以下のSTLを選んでください。');
+      if (++facetCount > MAX_TRIANGLES) throw new Error('Choose an STL with no more than 1.2 million triangles.');
     }
     for (const match of stl.matchAll(vertex)) {
-      if (faces.length >= facetCount * 3) throw new Error('ASCII STLの頂点データが正しくありません。');
+      if (faces.length >= facetCount * 3) throw new Error('The ASCII STL vertex data is invalid.');
       faces.push(indexOf(Number(match[1]), Number(match[2]), Number(match[3])));
     }
     if (faces.length !== facetCount * 3 || !/\bendsolid\b/i.test(stl)) {
-      throw new Error('ASCII STLの頂点データが正しくありません。');
+      throw new Error('The ASCII STL vertex data is invalid.');
     }
   }
 
-  if (!faces.length) throw new Error('三角形を読み込めませんでした。STLファイルを確認してください。');
+  if (!faces.length) throw new Error('Could not read any triangles. Check the STL file.');
   const positions = Float32Array.from(points);
   const bounds = boundsOf(positions);
-  if (Math.max(...bounds.size) === 0) throw new Error('サイズのあるSTLを選んでください。');
+  if (Math.max(...bounds.size) === 0) throw new Error('Choose an STL with nonzero dimensions.');
   return { positions, indices: binary ? faces : Uint32Array.from(faces), bounds };
 }
 
-function splitIntoLayers(mesh, levels) {
+function splitIntoLayers(mesh, levels, axis = 2) {
   const { positions, indices } = mesh;
   const intersections = [];
   const added = [];
@@ -101,18 +101,17 @@ function splitIntoLayers(mesh, levels) {
     if (vertex !== undefined) return vertex;
     const i = Math.min(a, b) * 3;
     const j = Math.max(a, b) * 3;
-    const z = levels[layer];
-    const ratio = (z - positions[i + 2]) / (positions[j + 2] - positions[i + 2]);
+    const level = levels[layer];
+    const ratio = (level - positions[i + axis]) / (positions[j + axis] - positions[i + axis]);
     vertex = (positions.length + added.length) / 3;
     cuts.set(key, vertex);
-    added.push(positions[i] + (positions[j] - positions[i]) * ratio,
-      positions[i + 1] + (positions[j + 1] - positions[i + 1]) * ratio, z);
+    for (let component = 0; component < 3; component++) added.push(component === axis ? level : positions[i + component] + (positions[j + component] - positions[i + component]) * ratio);
     return vertex;
   }
 
   function traceEdge(a, b, low, high) {
-    const z = positions[a * 3 + 2];
-    const end = positions[b * 3 + 2];
+    const z = positions[a * 3 + axis];
+    const end = positions[b * 3 + axis];
     if (z >= levels[low] && z <= levels[high]) ring.push(a);
     const first = z <= end ? low : high;
     const second = z <= end ? high : low;
@@ -123,8 +122,8 @@ function splitIntoLayers(mesh, levels) {
 
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i], b = indices[i + 1], c = indices[i + 2];
-    const min = Math.min(positions[a * 3 + 2], positions[b * 3 + 2], positions[c * 3 + 2]);
-    const max = Math.max(positions[a * 3 + 2], positions[b * 3 + 2], positions[c * 3 + 2]);
+    const min = Math.min(positions[a * 3 + axis], positions[b * 3 + axis], positions[c * 3 + axis]);
+    const max = Math.max(positions[a * 3 + axis], positions[b * 3 + axis], positions[c * 3 + axis]);
     let low = 0, upper = levels.length - 1;
     while (upper - low > 1) {
       const middle = Math.floor((low + upper) / 2);
@@ -151,19 +150,21 @@ function splitIntoLayers(mesh, levels) {
   return { ...mesh, positions: refined, indices: Uint32Array.from(next) };
 }
 
-export function refineMesh(mesh, preferredLayers = 42) {
-  const floor = mesh.bounds.min[2];
-  const height = mesh.bounds.size[2];
+export function refineMesh(mesh, preferredLayers = 42, axis = 2) {
+  const floor = mesh.bounds.min[axis];
+  const height = mesh.bounds.size[axis];
   if (height === 0) return { ...mesh, limited: false };
   for (const layers of [preferredLayers, Math.floor(preferredLayers / 2), 10]) {
     // A wave is affine inside each shared layer. All faces interpolate the
     // same displacement there, including faces with very different edge lengths.
     const levels = new Set([-Infinity, Infinity]);
     const fixed = baseDepth(height);
-    levels.add(Math.fround(floor + fixed));
-    levels.add(Math.fround(floor + fixed + height * .2));
+    if (axis === 2) {
+      levels.add(Math.fround(floor + fixed));
+      levels.add(Math.fround(floor + fixed + height * .2));
+    }
     for (let i = 1; i < layers; i++) levels.add(Math.fround(floor + height * i / layers));
-    const refined = splitIntoLayers(mesh, [...levels].sort((a, b) => a - b));
+    const refined = splitIntoLayers(mesh, [...levels].sort((a, b) => a - b), axis);
     if (refined) return { ...refined, limited: layers < preferredLayers };
   }
   return { ...mesh, limited: true };
@@ -179,7 +180,7 @@ export function activeEffects(effects) {
   ));
 }
 
-export function warp(positions, bounds, { effects, pin }) {
+export function warp(positions, bounds, { effects, flat = false }) {
   const result = new Float32Array(positions.length);
   const height = bounds.size[2];
   const stages = activeEffects(effects).map(effect => {
@@ -201,21 +202,34 @@ export function warp(positions, bounds, { effects, pin }) {
   const fixed = baseDepth(height);
   const middleX = bounds.min[0] + bounds.size[0] / 2;
   const middleY = bounds.min[1] + bounds.size[1] / 2;
+  const middleZ = bounds.min[2] + bounds.size[2] / 2;
   for (let i = 0; i < positions.length; i += 3) {
     const x = positions[i], y = positions[i + 1], z = positions[i + 2];
     const zFromBase = z - floor;
     const heightRatio = zFromBase / height;
-    const blend = Math.max(0, Math.min(1, (zFromBase - fixed) / (height * 0.2)));
-    const weight = pin ? blend ** 2 * (3 - 2 * blend) : 1;
+    const weight = 1;
     result[i + 2] = z;
     if (weight === 0) {
       result[i] = x;
       result[i + 1] = y;
       continue;
     }
-    let movedX = x, movedY = y;
+    let movedX = x, movedY = y, movedZ = z;
     for (const stage of stages) {
-      if (stage.kind === 'wave') {
+      if (stage.axis === 'x') {
+        const along = bounds.size[0] ? (x - bounds.min[0]) / bounds.size[0] : 0;
+        if (stage.kind === 'wave') {
+          const offset = weight * stage.amplitude * Math.sin(2 * Math.PI * stage.cycles * along + stage.phaseRadians);
+          movedY += offset * stage.x;
+          movedZ += offset * stage.y;
+        } else {
+          const theta = weight * along * stage.turn;
+          const sine = Math.sin(theta), cosine = Math.cos(theta);
+          const dy = movedY - middleY, dz = movedZ - middleZ;
+          movedY = middleY + dy * cosine - dz * sine;
+          movedZ = middleZ + dy * sine + dz * cosine;
+        }
+      } else if (stage.kind === 'wave') {
         const offset = weight * stage.amplitude * Math.sin(2 * Math.PI * stage.cycles * heightRatio + stage.phaseRadians);
         if (offset && stage.x) movedX += offset * stage.x;
         if (offset && stage.y) movedY += offset * stage.y;
@@ -229,6 +243,9 @@ export function warp(positions, bounds, { effects, pin }) {
     }
     result[i] = movedX;
     result[i + 1] = movedY;
+    const floorBlend = Math.max(0, Math.min(1, zFromBase / Math.max(fixed + height * .2, 1e-9)));
+    const floorWeight = floorBlend * floorBlend * (3 - 2 * floorBlend);
+    result[i + 2] = flat ? Math.max(floor, z + (movedZ - z) * floorWeight) : movedZ;
   }
   return result;
 }

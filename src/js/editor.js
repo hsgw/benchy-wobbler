@@ -1,5 +1,5 @@
-import { activeEffects, baseDepth, MAX_BYTES } from './mesh.js';
-import { decodeSettings, defaultEffect, encodeSettings, randomEffects, ranges } from './settings.js';
+import { activeEffects, MAX_BYTES } from './mesh.js';
+import { defaultEffect, randomEffects, ranges, readSettingsParams, writeSettingsParams } from './settings.js';
 import { createView } from './view.js';
 
 const find = id => document.getElementById(id);
@@ -8,14 +8,14 @@ const ui = {
   scene: find('scene'), name: find('model-name'), info: find('mesh-info'),
   status: find('viewport-status'), drop: find('drop-target'), camera: find('reset-camera'),
   reset: find('reset-settings'), randomize: find('randomize'), fields: find('parameters'),
-  pin: find('pin-base'), depth: find('base-depth'),
+  bottom: find('bottom-mode'),
   effectKind: find('effect-kind'), addEffect: find('add-effect'), effectList: find('effect-list'),
   effectTemplate: find('effect-template'), effectOrder: find('effect-order'),
   share: find('share-settings'), shareDialog: find('share-dialog'), shareUrl: find('share-url'),
   export: find('export'), report: find('export-report'),
   views: [...document.querySelectorAll('[data-view]')]
 };
-const effectNames = { wave: 'サイン波', twist: 'ねじり' };
+const effectNames = { wave: 'Wave', twist: 'Twist' };
 const number = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 3 });
 const format = value => value !== 0 && Math.abs(value) < .001 ? value.toExponential(2) : number.format(value);
 const worker = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' });
@@ -45,10 +45,36 @@ let download;
 let statusTimer = 0;
 let urlTimer = 0;
 let failed = false;
+// Shared links must keep their encoded settings instead of being randomized.
+let autoRandomPending = !['f', 'p'].some(key => new URL(window.location.href).searchParams.has(key));
+let autoRandomTimer;
+function cancelAutoRandom() {
+  if (!autoRandomPending) return;
+  autoRandomPending = false;
+  clearTimeout(autoRandomTimer);
+  ui.randomize.classList.remove('auto-press');
+  if (model && appliedRevision === revision) preview?.switchView(activeView);
+}
+for (const event of ['pointerdown', 'keydown']) {
+  document.addEventListener(event, cancelAutoRandom, { once: true });
+}
+function scheduleInitialRandom() {
+  if (!autoRandomPending) return;
+  autoRandomTimer = setTimeout(() => {
+    if (!autoRandomPending || ui.randomize.disabled) return;
+    ui.randomize.classList.add('auto-press');
+    autoRandomTimer = setTimeout(() => {
+      ui.randomize.classList.remove('auto-press');
+      if (!autoRandomPending || ui.randomize.disabled) return;
+      autoRandomPending = false;
+      replaceSettings({ bottom: ui.bottom.value, effects: randomEffects() });
+    }, 650);
+  }, 500);
+}
 
 function showStatus(message = '', toast = false, duration = 0) {
   clearTimeout(statusTimer);
-  const fallback = !preview && model ? '3Dプレビューの表示にはWebGL 2が必要です。' : '';
+  const fallback = !preview && model ? 'WebGL 2 is required for the 3D preview.' : '';
   ui.status.textContent = message || fallback;
   ui.status.hidden = !(message || fallback);
   ui.status.classList.toggle('toast', toast || Boolean(fallback));
@@ -71,12 +97,12 @@ function refresh() {
   ui.open.disabled = failed;
   ui.sample.disabled = failed;
   ui.export.disabled = !ready || Boolean(checking) || (activeView === 'warped' && appliedRevision !== revision);
-  ui.export.textContent = checking ? 'メッシュを検査中…' : download ? '警告を確認して保存' :
-    activeView === 'original' ? '元の形をSTLで保存' : 'STLを書き出す';
+  ui.export.textContent = checking ? 'Checking mesh…' : download ? 'Save despite warnings' :
+    activeView === 'original' ? 'Export original STL' : 'Export STL';
   if (!model) return;
   const dimensions = activeView === 'original' ? model.bounds : model.warpedBounds ?? model.bounds;
   const triangles = activeView === 'original' ? model.originalTriangles : model.warpedTriangles;
-  ui.info.textContent = `${dimensions.size.map(format).join(' × ')} mm · ${format(triangles)} 面`;
+  ui.info.textContent = `${dimensions.size.map(format).join(' × ')} mm · ${format(triangles)} triangles`;
 }
 
 function clearExport() {
@@ -100,7 +126,7 @@ function amplitudeInMillimeters(amplitude) {
 function syncSettingsUrl(push = false) {
   clearTimeout(urlTimer);
   const url = new URL(window.location.href);
-  url.searchParams.set('fx', encodeSettings({ effects, pin: ui.pin.checked }));
+  writeSettingsParams(url.searchParams, { effects, bottom: ui.bottom.value });
   if (url.href !== window.location.href) {
     const method = push ? 'pushState' : 'replaceState';
     window.history[method](window.history.state, '', url.href);
@@ -111,10 +137,10 @@ function syncSettingsUrl(push = false) {
 async function shareSettings() {
   const current = syncSettingsUrl();
   const link = new URL(current.pathname, current.origin);
-  link.searchParams.set('fx', current.searchParams.get('fx'));
+  writeSettingsParams(link.searchParams, { effects, bottom: ui.bottom.value });
   try {
     await window.navigator.clipboard.writeText(link.href);
-    showStatus('設定リンクをコピーしました', true, 3000);
+    showStatus('Settings link copied', true, 3000);
   } catch {
     ui.shareUrl.value = link.href;
     if (!ui.shareDialog.open) ui.shareDialog.showModal();
@@ -131,7 +157,8 @@ function applyLatest() {
     worker.postMessage({
       type: 'warp', model: model.id, revision, geometryKey: model.geometryKey,
       settings: {
-        pin: ui.pin.checked,
+        bottom: ui.bottom.value,
+        flat: ui.bottom.value === 'flat',
         effects: effects.map(({ id, open, ...effect }) => effect.kind === 'wave'
           ? { ...effect, amplitude: amplitudeInMillimeters(effect.amplitude) } : effect)
       }
@@ -142,7 +169,6 @@ function applyLatest() {
 function settingsChanged(updateUrl = true) {
   revision++;
   activeView = 'warped';
-  preview?.switchView(activeView);
   clearExport();
   refresh();
   applyLatest();
@@ -153,11 +179,11 @@ function settingsChanged(updateUrl = true) {
 }
 
 function defaultSettings() {
-  return { pin: true, effects: [defaultEffect('wave')] };
+  return { bottom: 'flat', effects: [defaultEffect('wave')] };
 }
 
 function setSettings(settings) {
-  ui.pin.checked = settings.pin;
+  ui.bottom.value = settings.bottom ?? (settings.flat ? 'flat' : 'none');
   effects = settings.effects.map((effect, index) => ({ ...effect, id: ++nextEffectId, open: index === 0 }));
   renderEffects();
   settingsChanged(false);
@@ -166,11 +192,11 @@ function setSettings(settings) {
 function restoreSettings() {
   clearTimeout(urlTimer);
   if (!model) return;
-  const value = new URL(window.location.href).searchParams.get('fx');
+  const params = new URL(window.location.href).searchParams;
   let settings = defaultSettings();
-  if (value !== null) {
+  if (params.has('f') || params.has('p')) {
     try {
-      settings = decodeSettings(value);
+      settings = readSettingsParams(params);
     } catch (error) {
       showStatus(error.message, true, 5500);
     }
@@ -185,14 +211,14 @@ function replaceSettings(settings) {
 }
 
 function effectSummary(effect) {
-  if (!effect.enabled) return '無効';
+  if (!effect.enabled) return 'Disabled';
   if (effect.kind === 'wave') return `${format(amplitudeInMillimeters(effect.amplitude))} mm · ${format(effect.direction)}°`;
   return `${format(effect.angle)}°`;
 }
 
 function renderEffects(focusId) {
   const section = document.createDocumentFragment();
-  const units = { amplitude: ' mm', cycles: ' 回', direction: '°', phase: '°', angle: '°' };
+  const units = { amplitude: ' mm', cycles: ' cycles', direction: '°', phase: '°', angle: '°' };
   let focus;
   for (const [index, effect] of effects.entries()) {
     const row = ui.effectTemplate.content.firstElementChild.cloneNode(true);
@@ -207,7 +233,7 @@ function renderEffects(focusId) {
     const summary = row.querySelector('[data-summary]');
     const enabled = row.querySelector('[data-enabled]');
     enabled.checked = effect.enabled;
-    enabled.setAttribute('aria-label', `${title}を有効にする`);
+    enabled.setAttribute('aria-label', `Enable ${title}`);
     function updateSummary() {
       summary.textContent = effectSummary(effect);
       row.classList.toggle('inactive', !effect.enabled);
@@ -218,6 +244,20 @@ function renderEffects(focusId) {
       settingsChanged();
     });
     row.querySelector('[data-controls]').append(find(`${effect.kind}-template`).content.cloneNode(true));
+    const axisButtons = [...row.querySelectorAll('[data-axis]')];
+    function updateAxisControls() {
+      const axis = effect.axis ?? 'z';
+      for (const button of axisButtons) button.setAttribute('aria-pressed', String(button.dataset.axis === axis));
+      const presets = row.querySelectorAll('[data-direction] span');
+      if (presets.length) { presets[0].textContent = axis === 'x' ? '+Y' : '+X'; presets[1].textContent = axis === 'x' ? '+Z' : '+Y'; }
+    }
+    updateAxisControls();
+    for (const button of axisButtons) button.addEventListener('click', () => {
+      if ((effect.axis ?? 'z') === button.dataset.axis) return;
+      effect.axis = button.dataset.axis;
+      updateAxisControls();
+      settingsChanged();
+    });
     for (const input of row.querySelectorAll('[data-param]')) {
       const key = input.dataset.param;
       input.id = `effect-${effect.id}-${key}`;
@@ -258,7 +298,7 @@ function renderEffects(focusId) {
     for (const button of row.querySelectorAll('[data-move]')) {
       const next = index + Number(button.dataset.move);
       button.disabled = next < 0 || next >= effects.length;
-      button.setAttribute('aria-label', `${title}を${button.textContent}移動`);
+      button.setAttribute('aria-label', `Move ${title} ${button.textContent.toLowerCase()}`);
       button.addEventListener('click', () => {
         [effects[index], effects[next]] = [effects[next], effects[index]];
         renderEffects(effect.id);
@@ -266,7 +306,7 @@ function renderEffects(focusId) {
       });
     }
     const remove = row.querySelector('[data-remove]');
-    remove.setAttribute('aria-label', `${title}を削除`);
+    remove.setAttribute('aria-label', `Remove ${title}`);
     remove.addEventListener('click', () => {
       effects.splice(index, 1);
       const neighbour = effects[Math.min(index, effects.length - 1)];
@@ -295,7 +335,7 @@ async function loadModel(name, read) {
   const ticket = ++loadTicket;
   loading = true;
   clearExport();
-  showStatus(`${name} を読み込んでいます…`, Boolean(model));
+  showStatus(`Loading ${name}…`, Boolean(model));
   refresh();
   try {
     const buffer = await read();
@@ -309,8 +349,8 @@ async function loadModel(name, read) {
 
 function loadFailed(message) {
   loading = false;
-  ui.name.textContent = model?.name ?? 'STLモデル';
-  if (!model) ui.info.textContent = 'STLを開くか、Benchyを読み込んでください';
+  ui.name.textContent = model?.name ?? 'STL model';
+  if (!model) ui.info.textContent = 'Open an STL or load Benchy';
   showStatus(message, Boolean(model));
   refresh();
   applyLatest();
@@ -320,7 +360,7 @@ function openSample() {
   loadModel('3DBenchy.stl', async () => {
     if (!sampleBuffer) {
       const response = await fetch(new URL('../assets/3DBenchy.stl', import.meta.url));
-      if (!response.ok) throw new Error('Benchyを読み込めませんでした。もう一度お試しください。');
+      if (!response.ok) throw new Error('Could not load Benchy. Please try again.');
       sampleBuffer = await response.arrayBuffer();
     }
     return sampleBuffer.slice(0);
@@ -330,8 +370,8 @@ function openSample() {
 function openFile(file) {
   if (!file) return;
   loadModel(file.name, () => {
-    if (!/\.stl$/i.test(file.name)) throw new Error('拡張子が .stl のファイルを選んでください。');
-    if (file.size > MAX_BYTES) throw new Error('64 MB以下のSTLを選んでください。');
+    if (!/\.stl$/i.test(file.name)) throw new Error('Choose a file with the .stl extension.');
+    if (file.size > MAX_BYTES) throw new Error('Choose an STL file of 64 MB or less.');
     return file.arrayBuffer();
   });
 }
@@ -346,7 +386,7 @@ function saveBinary(buffer, name) {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  showStatus(`${name} を保存しました`, true, 3500);
+  showStatus(`Saved ${name}`, true, 3500);
 }
 
 function exportCurrentModel() {
@@ -367,23 +407,23 @@ function exportCurrentModel() {
 
 function finishExport(report, buffer, name) {
   const warnings = [];
-  if (report.open) warnings.push(`元のメッシュに開いた辺が ${format(report.open)} 本あります。`);
-  if (report.nonManifold) warnings.push(`元のメッシュに3面以上で共有される辺が ${format(report.nonManifold)} 本あります。`);
+  if (report.open) warnings.push(`The original mesh has ${format(report.open)} open edges.`);
+  if (report.nonManifold) warnings.push(`The original mesh has ${format(report.nonManifold)} non-manifold edges.`);
   if (report.degenerate) {
-    const detail = !report.original && report.inputDegenerate ? `（元のSTLでは ${format(report.inputDegenerate)} 面）` : '';
-    warnings.push(`面積がほぼゼロの三角形が ${format(report.degenerate)} 面あります${detail}。`);
+    const detail = !report.original && report.inputDegenerate ? ` (${format(report.inputDegenerate)} in the original STL)` : '';
+    warnings.push(`There are ${format(report.degenerate)} nearly zero-area triangles${detail}.`);
   }
-  if (report.intersection === 'found') warnings.push('頂点を共有しない面どうしに自己交差の候補があります。');
-  if (report.intersection === 'also-in-source') warnings.push('頂点を共有しない面どうしに自己交差の候補があります。元の形でも候補が見つかりました。');
-  if (report.intersection === 'incomplete') warnings.push('自己交差の検査が時間内に完了しませんでした。');
-  if (report.limited) warnings.push('面数の上限に達したため、一部の変形は粗く表示されます。');
+  if (report.intersection === 'found') warnings.push('Possible self-intersections were found.');
+  if (report.intersection === 'also-in-source') warnings.push('Possible self-intersections were also found in the original model.');
+  if (report.intersection === 'incomplete') warnings.push('The self-intersection check timed out.');
+  if (report.limited) warnings.push('The triangle limit was reached; some deformations may appear coarse.');
   if (!warnings.length) {
     saveBinary(buffer, name);
     return;
   }
   download = { buffer, name };
   const heading = document.createElement('p');
-  heading.textContent = '書き出し前のメッシュ検査';
+  heading.textContent = 'Mesh check before export';
   const list = document.createElement('ul');
   for (const warning of warnings) {
     const item = document.createElement('li');
@@ -410,9 +450,8 @@ worker.addEventListener('message', ({ data }) => {
     ui.name.textContent = model.name;
     worker.postMessage({ type: 'use', model: model.id });
     preview?.setSource(data.positions, data.indices, data.warpedIndices, data.bounds);
-    showStatus(data.limited ? '一部の面は細分化の上限に達しました。' : '', true, 4000);
-    const height = model.bounds.size[2];
-    ui.depth.textContent = height > 0 ? `底から ${format(baseDepth(height))} mm` : '';
+    if (!replacingModel && autoRandomPending) preview?.switchView('original');
+    showStatus(data.limited ? 'Some faces reached the subdivision limit.' : '', true, 4000);
     if (replacingModel) {
       renderEffects();
       settingsChanged(false);
@@ -427,11 +466,12 @@ worker.addEventListener('message', ({ data }) => {
       model.warpedBounds = data.bounds;
       model.geometryKey = data.geometryKey;
       if (data.indices) model.warpedTriangles = data.indices.length / 3;
-      preview?.setWarp(data.positions, data.indices, data.bounds);
-      if (data.limited && !model.limited) showStatus('一部の面は細分化の上限に達しました。', true, 4000);
+      preview?.setWarp(data.positions, data.basePositions, data.previousPositions, data.indices, data.bounds, autoRandomPending);
+      if (data.limited && !model.limited) showStatus('Some faces reached the subdivision limit.', true, 4000);
       model.limited = data.limited;
     }
     refresh();
+    if (data.revision === revision && autoRandomPending) scheduleInitialRandom();
     applyLatest();
   }
   if (data.type === 'exported' && data.ticket === checking?.id) {
@@ -457,7 +497,7 @@ worker.addEventListener('message', ({ data }) => {
 });
 worker.addEventListener('error', () => {
   failed = true;
-  showStatus('メッシュ処理を開始できませんでした。ページを再読み込みしてください。');
+  showStatus('Could not start mesh processing. Reload the page.');
   refresh();
 });
 
@@ -472,12 +512,12 @@ ui.reset.addEventListener('click', () => {
   ui.effectKind.value = 'wave';
   replaceSettings(defaultSettings());
 });
-ui.randomize.addEventListener('click', () => replaceSettings({ pin: ui.pin.checked, effects: randomEffects() }));
+ui.randomize.addEventListener('click', () => replaceSettings({ bottom: ui.bottom.value, effects: randomEffects() }));
 ui.share.addEventListener('click', shareSettings);
 ui.export.addEventListener('click', exportCurrentModel);
 ui.addEffect.addEventListener('click', addEffect);
 for (const button of ui.views) button.addEventListener('click', () => selectView(button.dataset.view));
-ui.pin.addEventListener('input', () => settingsChanged());
+ui.bottom.addEventListener('change', () => settingsChanged());
 window.addEventListener('popstate', restoreSettings);
 
 let dragDepth = 0;

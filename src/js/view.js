@@ -14,7 +14,7 @@ export function createView(host) {
 
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
-  canvas.setAttribute('aria-label', '3Dモデル。矢印キーで回転、プラスとマイナスで拡大・縮小。');
+  canvas.setAttribute('aria-label', '3D model. Use arrow keys to rotate and plus or minus to zoom.');
   host.append(canvas);
 
   const scene = new THREE.Scene();
@@ -48,7 +48,7 @@ export function createView(host) {
   scene.add(makeGrid());
 
   const material = new THREE.MeshStandardMaterial({
-    color: 0xd57840, roughness: .47, metalness: .03, flatShading: true, side: THREE.DoubleSide
+    color: 0x9d6cfa, roughness: .47, metalness: .03, flatShading: true, side: THREE.DoubleSide
   });
   const model = new THREE.Mesh(new THREE.BufferGeometry(), material);
   model.visible = false;
@@ -61,8 +61,11 @@ export function createView(host) {
   let original;
   let warp;
   let warpIndex;
+  let transitionGeometry;
   let activeView = 'warped';
   let frame = 0;
+  let morphFrame = 0;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
   function render(shadow = false) {
     if (shadow) renderer.shadowMap.needsUpdate = true;
@@ -74,11 +77,21 @@ export function createView(host) {
   }
   controls.addEventListener('change', () => render());
 
+  function panelOverlap() {
+    const panel = document.querySelector('.panel');
+    if (!panel) return 0;
+    const viewRect = host.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const verticalOverlap = Math.min(viewRect.bottom, panelRect.bottom) - Math.max(viewRect.top, panelRect.top);
+    if (verticalOverlap <= 0 || panelRect.left >= viewRect.right || panelRect.right <= viewRect.left) return 0;
+    return Math.max(0, Math.min(viewRect.width, viewRect.right - panelRect.left));
+  }
+
   function resetCamera() {
     const max = bounds ? Math.max(...bounds.size) : 60;
     const scale = CANONICAL_SIZE / max;
     const height = bounds ? scale * bounds.size[2] : 38;
-    const aspect = Math.min(camera.aspect, 1);
+    const aspect = Math.min((host.clientWidth - panelOverlap()) / Math.max(host.clientHeight, 1), 1);
     controls.target.set(0, 0, height * .45);
     let distance = 151 / Math.max(.55, aspect);
     if (bounds && warpedBounds) {
@@ -90,7 +103,7 @@ export function createView(host) {
       controls.target.x = scale * ((min[0] + max[0] - bounds.min[0] - bounds.max[0]) / 2);
       controls.target.y = scale * ((min[1] + max[1] - bounds.min[1] - bounds.max[1]) / 2);
     }
-    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(.88, -.95, .46).normalize(), distance);
+    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(Math.cos(THREE.MathUtils.degToRad(65)), Math.sin(THREE.MathUtils.degToRad(65)), Math.tan(THREE.MathUtils.degToRad(15))).normalize(), distance);
     controls.maxDistance = Math.max(850, distance * 2);
     controls.update();
     render();
@@ -101,12 +114,18 @@ export function createView(host) {
     if (!width || !height) return;
     const previousAspect = camera.aspect;
     camera.aspect = width / height;
+    const overlap = panelOverlap();
+    if (overlap) camera.setViewOffset(width, height, overlap / 2, 0, width, height);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     if (Math.min(1, previousAspect) !== Math.min(1, camera.aspect) && !model.visible) resetCamera();
     render();
   }
-  new ResizeObserver(resize).observe(host);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(host);
+  const panel = document.querySelector('.panel');
+  if (panel) resizeObserver.observe(panel);
   canvas.addEventListener('keydown', event => {
     const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
     const up = new THREE.Vector3(0, 0, 1);
@@ -125,6 +144,22 @@ export function createView(host) {
     controls.update();
     render();
   });
+
+  function animateMorph(target, from = model.morphTargetInfluences?.[0] ?? 0, onComplete = () => {}) {
+    cancelAnimationFrame(morphFrame);
+    if (!model.morphTargetInfluences) return;
+    if (reducedMotion.matches) { model.morphTargetInfluences[0] = target; onComplete(); render(true); return; }
+    const start = performance.now();
+    function step(now) {
+      const t = Math.min(1, (now - start) / 800);
+      const eased = t * t * (3 - 2 * t);
+      model.morphTargetInfluences[0] = from + (target - from) * eased;
+      render(true);
+      if (t < 1) morphFrame = requestAnimationFrame(step);
+      else { morphFrame = 0; onComplete(); }
+    }
+    morphFrame = requestAnimationFrame(step);
+  }
 
   function display() {
     const geometry = activeView === 'original' ? original : warp ?? original;
@@ -159,6 +194,9 @@ export function createView(host) {
 
   return {
     setSource(positions, indices, warpedIndices, sourceBounds) {
+      cancelAnimationFrame(morphFrame);
+      if (transitionGeometry && transitionGeometry !== model.geometry) transitionGeometry.dispose();
+      transitionGeometry = null;
       bounds = sourceBounds;
       warpedBounds = null;
       model.geometry.dispose();
@@ -170,27 +208,74 @@ export function createView(host) {
       resetCamera();
       display();
     },
-    setWarp(positions, indices, newBounds) {
+    setWarp(positions, basePositions, previousPositions, indices, newBounds, keepOriginal = false) {
       warpedBounds = newBounds;
-      let previous;
-      if (indices) {
-        previous = warp;
-        warp = null;
-        warpIndex = new THREE.BufferAttribute(indices, 1);
+      cancelAnimationFrame(morphFrame);
+      const shown = model.geometry;
+      const oldTransition = transitionGeometry;
+      const oldWarp = warp;
+      let startAttribute;
+      // When topology is unchanged, capture the exact shape on screen, even
+      // if a previous transition is still in progress.
+      if (!indices && shown !== original && shown?.getAttribute('position')?.count === positions.length / 3) {
+        const base = shown.getAttribute('position').array;
+        const target = shown.morphAttributes.position?.[0]?.array;
+        const amount = model.morphTargetInfluences?.[0] ?? 0;
+        const current = new Float32Array(base.length);
+        for (let i = 0; i < current.length; i++) current[i] = base[i] + ((target?.[i] ?? base[i]) - base[i]) * amount;
+        startAttribute = new THREE.BufferAttribute(current, 3);
       }
-      if (warp) {
-        updatePositions(positions, warp.getAttribute('position'));
-        warp.computeBoundingSphere();
-        if (activeView === 'warped') render(true);
-      } else {
-        warp = geometryFrom(positions, warpIndex);
+      if (indices) warpIndex = new THREE.BufferAttribute(indices, 1);
+      warp = geometryFrom(basePositions, warpIndex);
+      const target = new THREE.BufferAttribute(new Float32Array(positions.length), 3);
+      updatePositions(positions, target);
+      warp.morphAttributes.position = [target];
+      model.frustumCulled = false;
+      if (keepOriginal) {
+        if (oldTransition && oldTransition !== shown) oldTransition.dispose();
+        if (oldWarp && oldWarp !== shown && oldWarp !== oldTransition) oldWarp.dispose();
+        return;
       }
-      display();
-      previous?.dispose();
+      if (!startAttribute) {
+        startAttribute = new THREE.BufferAttribute(new Float32Array(positions.length), 3);
+        updatePositions(activeView === 'original' ? basePositions : previousPositions, startAttribute);
+      }
+      transitionGeometry = new THREE.BufferGeometry();
+      transitionGeometry.setAttribute('position', startAttribute);
+      transitionGeometry.setIndex(warpIndex);
+      transitionGeometry.morphAttributes.position = [target];
+      model.geometry = transitionGeometry;
+      model.updateMorphTargets();
+      model.visible = true;
+      activeView = 'warped';
+      if (oldTransition && oldTransition !== transitionGeometry) oldTransition.dispose();
+      if (oldWarp && oldWarp !== oldTransition) oldWarp.dispose();
+      animateMorph(1, 0, () => {
+        const finished = transitionGeometry;
+        model.geometry = warp;
+        model.updateMorphTargets();
+        model.morphTargetInfluences[0] = 1;
+        transitionGeometry = null;
+        finished?.dispose();
+        render(true);
+      });
     },
     switchView(view) {
-      activeView = view;
-      display();
+      if (transitionGeometry) {
+        cancelAnimationFrame(morphFrame);
+        transitionGeometry.dispose();
+        transitionGeometry = null;
+      }
+      if (warp) {
+        const wasWarp = model.geometry === warp;
+        model.geometry = warp;
+        if (!wasWarp) model.updateMorphTargets();
+        activeView = view;
+        animateMorph(view === 'warped' ? 1 : 0, wasWarp ? model.morphTargetInfluences[0] : 0);
+      } else {
+        activeView = view;
+        display();
+      }
     },
     resetCamera
   };

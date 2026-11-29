@@ -17,32 +17,23 @@ export function defaultEffect(kind) {
     : { kind, enabled: true, angle: 65 };
 }
 
-export function encodeSettings({ pin, effects }) {
-  const rows = effects.map(effect => [
-    effect.kind === 'wave' ? 'w' : 't',
-    effect.enabled ? 1 : 0,
-    ...parameters[effect.kind].map(key => effect[key])
-  ].join(','));
-  return ['1', pin ? '1' : '0', ...rows].join('~');
-}
-
-export function decodeSettings(value) {
+function decodeRows(value) {
   const [version, pin, ...rows] = value.split('~');
-  if (version !== '1' || (pin !== '0' && pin !== '1')) throw new Error('共有リンクの形式が正しくありません。');
+  if (version !== '1' || (pin !== '0' && pin !== '1')) throw new Error('The share link format is invalid.');
   const effects = rows.map(row => {
     const [code, enabled, ...values] = row.split(',');
     const kind = code === 'w' ? 'wave' : code === 't' ? 'twist' : null;
     const keys = parameters[kind];
     if (!keys || keys.length !== values.length || (enabled !== '0' && enabled !== '1')) {
-      throw new Error('共有リンクのエフェクトが正しくありません。');
+      throw new Error('The effects in the share link are invalid.');
     }
-    const effect = { kind, enabled: enabled === '1' };
+    const effect = { kind, enabled: enabled === '1', axis: 'z' };
     for (const [index, key] of keys.entries()) {
       const [min, max, step] = ranges[key];
       const input = values[index];
       const number = Number(input);
       if (!input.trim() || !Number.isFinite(number) || number < min || number > max) {
-        throw new Error('共有リンクに範囲外の設定値があります。');
+        throw new Error('The share link contains out-of-range settings.');
       }
       const decimals = (String(step).split('.')[1] ?? '').length;
       effect[key] = Number((Math.round(number / step) * step).toFixed(decimals));
@@ -50,6 +41,41 @@ export function decodeSettings(value) {
     return effect;
   });
   return { pin: pin === '1', effects };
+}
+
+// Short keys preserve effect order; disabled effects are intentionally omitted.
+export function writeSettingsParams(params, { bottom = 'none', effects }) {
+  for (const key of [...params.keys()]) {
+    if (['p', 'f', 'w', 't', 'fx', 'pin'].includes(key) || /^effect\d+(?:\.|$)/.test(key)) params.delete(key);
+  }
+  params.set('f', bottom === 'flat' ? '1' : bottom === 'cut' ? '2' : '0');
+  for (const effect of effects) {
+    if (!effect.enabled) continue;
+    const key = effect.kind === 'wave' ? 'w' : 't';
+    const values = parameters[effect.kind].map(name => effect[name]);
+    if (effect.axis === 'x') values.push('x');
+    params.append(key, values.join('_'));
+  }
+}
+
+export function readSettingsParams(params) {
+  if (!params.has('f') && !params.has('p')) return null;
+  const flat = params.get('f');
+  if (flat !== null && flat !== '1' && flat !== '0' && flat !== '2') throw new Error('The share link format is invalid.');
+  const rows = [];
+  const axes = [];
+  for (const [key, value] of params) {
+    if (key !== 'w' && key !== 't') continue;
+    if (rows.length >= 100) throw new Error('The share link has too many effects.');
+    const values = value.split('_');
+    axes.push(values.at(-1) === 'x' ? (values.pop(), 'x') : 'z');
+    rows.push([key, '1', ...values].join(','));
+  }
+  const decoded = decodeRows(['1', '0', ...rows].join('~'));
+  delete decoded.pin;
+  decoded.bottom = flat === '1' ? 'flat' : flat === '2' ? 'cut' : 'none';
+  decoded.effects.forEach((effect, index) => { effect.axis = axes[index]; });
+  return decoded;
 }
 
 export function randomEffects(random = Math.random) {

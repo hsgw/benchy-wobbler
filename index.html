@@ -1,94 +1,55 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111619">
-  <meta name="description" content="サイン波とねじりを組み合わせてSTLを書き出し、変形設定をリンクで共有できる3Dエディター。">
-  <title>Benchy Warp · STLエディター</title>
+  <meta name="theme-color" content="#121019">
+  <meta name="description" content="Warp and bend STL models, then export or share your settings.">
+  <title>Warped Benchy Generator</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="wordmark">
-      <span class="brand-icon" aria-hidden="true">∿</span>
-      <div>Benchy <span>Warp</span><small>STL エディター</small></div>
-    </div>
-    <div class="file-actions">
-      <button id="load-sample" class="quiet" type="button">Benchyを読み込む</button>
-      <button id="open-file" type="button">STLを開く</button>
-      <input id="file-input" type="file" accept=".stl,model/stl,application/sla" hidden>
-    </div>
-  </header>
-
-  <main class="workspace">
-    <section id="viewport" class="viewport" aria-label="3Dプレビュー">
-      <div id="scene" class="scene"></div>
-      <div class="viewport-top">
-        <div class="model-info">
-          <div id="model-name" class="model-name">3DBenchy.stl</div>
-          <div id="mesh-info" class="mesh-info">モデルを読み込み中</div>
-        </div>
-        <div class="segmented view-switch" role="group" aria-label="表示する形状">
-          <button type="button" data-view="original" aria-pressed="false" disabled>元の形</button>
-          <button type="button" data-view="warped" aria-pressed="true" disabled>変形後</button>
-        </div>
-      </div>
-      <div id="viewport-status" class="viewport-status" role="status">3Dモデルを読み込んでいます…</div>
-      <div id="drop-target" class="drop-target" hidden>STLファイルをここにドロップ</div>
-      <div class="viewport-bottom">
-        <div class="scene-help"><span>ドラッグで回転</span><span>スクロールで拡大</span></div>
-        <button id="reset-camera" class="quiet" type="button" disabled>視点をリセット</button>
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title" class="hero-title" aria-label="Warped Benchy Generator"><canvas id="logo-canvas" class="logo-canvas" aria-hidden="true"></canvas></h1>
+    </section>
+    <section id="make" class="make-section" aria-label="Create a Benchy">
+      <div class="workspace">
+        <section id="viewport" class="viewport" aria-label="3D preview">
+          <div id="scene" class="scene"></div>
+          <div class="viewport-top">
+            <div class="model-info" hidden><div id="model-name" class="model-name">3DBenchy.stl</div><div id="mesh-info" class="mesh-info">Loading model</div></div>
+            <div class="segmented view-switch" role="group" aria-label="Model view"><button type="button" data-view="original" aria-pressed="false" disabled>Original</button><button type="button" data-view="warped" aria-pressed="true" disabled>Warped</button></div>
+          </div>
+          <div id="viewport-status" class="viewport-status" role="status">Loading 3D model…</div>
+          <div id="drop-target" class="drop-target" hidden>Drop an STL file here</div>
+          <div class="viewport-bottom"><div class="scene-help"><span>Drag to rotate</span><span>Scroll to zoom</span></div><button id="reset-camera" class="quiet" type="button" disabled>Reset view</button></div>
+        </section>
+        <aside class="panel" aria-label="STL deformation settings">
+          <div class="random-section"><h2>Warp &amp; bend.</h2><button id="randomize" class="random-button" type="button" disabled><span>Randomize</span><span aria-hidden="true">✳</span></button></div>
+          <details class="advanced"><summary>Fine-tune <span>＋</span></summary><section class="effect-section" aria-labelledby="effect-title">
+            <div class="section-title"><h3 id="effect-title">Effects</h3><button id="reset-settings" class="quiet" type="button" disabled>Reset</button></div>
+            <fieldset id="parameters" disabled aria-label="Effect settings">
+              <div class="add-effect"><select id="effect-kind" aria-label="Choose an effect"><option value="wave">Wave</option><option value="twist">Twist</option></select><button id="add-effect" type="button">Add</button></div>
+              <label class="bottom-control"><span>Bottom</span><select id="bottom-mode"><option value="none">None</option><option value="flat" selected>Keep bottom flat</option><option value="cut">Cut by bottom</option></select></label>
+              <p id="effect-order" class="effect-order" hidden>Effects are applied from top to bottom</p><div id="effect-list"></div>
+            </fieldset>
+          </section></details>
+          <section class="export-section" aria-label="STL export"><div id="export-report" class="export-report" hidden></div><div class="export-actions"><button id="export" class="primary" type="button" disabled>Export STL</button><button id="share-settings" type="button" disabled>Copy link</button></div><p class="format">Binary STL <span aria-hidden="true">·</span> Coordinates in mm</p></section>
+          <div class="file-actions"><button id="load-sample" class="quiet" type="button">Load Benchy</button><button id="open-file" type="button">Open STL</button><input id="file-input" type="file" accept=".stl,model/stl,application/sla" hidden></div>
+        </aside>
       </div>
     </section>
-
-    <aside class="panel" aria-label="STL変形設定">
-      <section class="effect-section" aria-labelledby="effect-title">
-        <div class="section-title">
-          <h1 id="effect-title">エフェクト</h1>
-          <div class="settings-actions">
-            <button id="randomize" class="quiet" type="button" disabled>ランダム</button>
-            <button id="reset-settings" class="quiet" type="button" disabled>リセット</button>
-          </div>
-        </div>
-        <fieldset id="parameters" disabled aria-label="エフェクトの調整">
-          <div class="add-effect">
-            <select id="effect-kind" aria-label="追加するエフェクト">
-              <option value="wave">サイン波</option>
-              <option value="twist">ねじり</option>
-            </select>
-            <button id="add-effect" type="button">追加</button>
-          </div>
-          <label class="base-control">
-            <span>底面付近を固定<small id="base-depth"></small></span>
-            <input id="pin-base" class="switch" type="checkbox" role="switch" checked>
-          </label>
-          <p id="effect-order" class="effect-order" hidden>エフェクトは上から順に適用</p>
-          <div id="effect-list"></div>
-        </fieldset>
-      </section>
-      <section class="export-section" aria-label="STL書き出し">
-        <div id="export-report" class="export-report" hidden></div>
-        <div class="export-actions">
-          <button id="export" class="primary" type="button" disabled>STLを書き出す</button>
-          <button id="share-settings" type="button" disabled>設定リンクをコピー</button>
-        </div>
-        <p class="format">バイナリSTL <span aria-hidden="true">·</span> 座標は mm として扱います</p>
-      </section>
-      <footer class="credits">
-        <span>STLは端末内で処理されます</span>
-        <a href="https://www.3dbenchy.com/license/" target="_blank" rel="noopener">3DBenchy · CC0</a>
-      </footer>
-    </aside>
+    <footer class="page-footer"><a href="https://www.3dbenchy.com/license/" target="_blank" rel="noopener">3DBenchy · CC0</a></footer>
   </main>
   <dialog id="share-dialog" aria-labelledby="share-title">
     <form method="dialog">
       <div class="section-title">
-        <h2 id="share-title">設定の共有リンク</h2>
-        <button class="quiet" type="submit">閉じる</button>
+        <h2 id="share-title">Share settings</h2>
+        <button class="quiet" type="submit">Close</button>
       </div>
-      <label for="share-url">リンクをコピーしてください</label>
+      <label for="share-url">Copy this link</label>
       <input id="share-url" type="url" readonly>
     </form>
   </dialog>
@@ -96,45 +57,46 @@
     <details class="effect-row">
       <summary><span data-title></span><span data-summary></span></summary>
       <div class="effect-settings">
-        <div data-controls></div>
+        <div class="axis-control"><span>Axis</span><div class="axis-options" role="group" aria-label="Effect axis"><button type="button" data-axis="z" aria-pressed="true">Vertical</button><button type="button" data-axis="x" aria-pressed="false">Horizontal</button></div></div><div data-controls></div>
         <div class="effect-actions">
-          <label><input type="checkbox" data-enabled>有効</label>
-          <button class="quiet" type="button" data-move="-1">上へ</button>
-          <button class="quiet" type="button" data-move="1">下へ</button>
-          <button class="quiet" type="button" data-remove>削除</button>
+          <label><input type="checkbox" data-enabled>Enabled</label>
+          <button class="quiet" type="button" data-move="-1">Up</button>
+          <button class="quiet" type="button" data-move="1">Down</button>
+          <button class="quiet" type="button" data-remove>Remove</button>
         </div>
       </div>
     </details>
   </template>
   <template id="wave-template">
     <div class="control">
-      <div class="control-label"><label data-label="amplitude">振幅</label><output data-value="amplitude"></output></div>
+      <div class="control-label"><label data-label="amplitude">Amplitude</label><output data-value="amplitude"></output></div>
       <input data-param="amplitude" type="range">
     </div>
     <div class="control">
-      <div class="control-label"><label data-label="cycles">高さ全体の波数</label><output data-value="cycles"></output></div>
+      <div class="control-label"><label data-label="cycles">Cycles along axis</label><output data-value="cycles"></output></div>
       <input data-param="cycles" type="range">
     </div>
     <div class="control">
-      <div class="control-label"><label data-label="direction">波の方向</label><output data-value="direction"></output></div>
+      <div class="control-label"><label data-label="direction">Direction</label><output data-value="direction"></output></div>
       <input data-param="direction" type="range">
-      <div class="direction-presets" role="group" aria-label="波の方向のプリセット">
+      <div class="direction-presets" role="group" aria-label="Direction presets">
         <button type="button" data-direction="0" aria-pressed="false">0° <span>+X</span></button>
         <button type="button" data-direction="90" aria-pressed="false">90° <span>+Y</span></button>
       </div>
     </div>
     <div class="control">
-      <div class="control-label"><label data-label="phase">位相オフセット</label><output data-value="phase"></output></div>
+      <div class="control-label"><label data-label="phase">Phase</label><output data-value="phase"></output></div>
       <input data-param="phase" type="range">
     </div>
   </template>
   <template id="twist-template">
     <div class="control">
-      <div class="control-label"><label data-label="angle">上端のねじり角</label><output data-value="angle"></output></div>
+      <div class="control-label"><label data-label="angle">Twist angle at end</label><output data-value="angle"></output></div>
       <input data-param="angle" type="range">
     </div>
   </template>
-  <noscript>STLエディターを使うにはJavaScriptを有効にしてください。</noscript>
+  <noscript>Enable JavaScript to use the STL editor.</noscript>
   <script type="module" src="./src/js/editor.js"></script>
+  <script type="module" src="./src/js/logo.js"></script>
 </body>
 </html>
