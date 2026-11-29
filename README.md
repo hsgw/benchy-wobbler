@@ -1,4 +1,4 @@
-# Warped Benchy Generator
+# Benchy Wobbler
 
 3DBenchy や手持ちの STL にサイン波やねじりを加え、3D プレビューを見ながら編集できるツールです。変形したモデルはバイナリ STL として書き出せます。
 
@@ -67,6 +67,8 @@ npm run preview
 ```
 
 ## ライセンス
+
+このプロジェクトは [MIT License](LICENSE) で公開します。Copyright (c) 2026 hsgw, 5z6p Instruments.
 
 同梱の 3DBenchy STL は CC0 で配布されています。詳細は [3DBenchy ライセンス](https://www.3dbenchy.com/license/)を参照してください。
 

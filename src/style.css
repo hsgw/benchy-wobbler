@@ -270,7 +270,7 @@ select {
   input[type="range"] { min-height: 28px; }
 }
 
-/* Warped Benchy Generator */
+/* Benchy Wobbler */
 :root { --background: #131019; --panel: #1c1724; --surface: #292132; --line: #51445f; --ink: #f5eefc; --dim: #c2b3d0; --orange: #c6a0ff; --focus: #ddc9ff; background: var(--background); }
 html { scroll-behavior: smooth; }
 body { background: var(--background); font-family: "Arial", "Noto Sans JP", sans-serif; }

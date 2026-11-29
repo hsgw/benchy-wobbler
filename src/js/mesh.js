@@ -298,7 +298,7 @@ export function countDegenerate(positions, indices, scale) {
 export function writeStl(positions, indices) {
   const triangles = indices.length / 3;
   const data = new DataView(new ArrayBuffer(84 + triangles * 50));
-  new Uint8Array(data.buffer).set(new TextEncoder().encode('Benchy Warp / Binary STL'));
+  new Uint8Array(data.buffer).set(new TextEncoder().encode('Benchy Wobbler / Binary STL'));
   data.setUint32(80, triangles, true);
   const normal = [0, 0, 0];
   for (let i = 0, offset = 84; i < indices.length; i += 3, offset += 50) {
