@@ -1,5 +1,7 @@
 # Benchy Wobbler
 
+**[Benchy Wobbler を使う](https://hsgw.github.io/benchy-wobbler/)**
+
 3DBenchy や手持ちの STL にサイン波やねじりを加え、3D プレビューを見ながら編集できるツールです。変形したモデルはバイナリ STL として書き出せます。
 
 ## 主な機能

@@ -446,7 +446,8 @@ body > main { height: 100dvh; display: flex; flex-direction: column; min-height:
 /* Balance the space above and below the preview. */
 .hero { position: relative; margin-bottom: 1rem; }
 .make-section { padding-bottom: 1rem; }
-.github-placeholder { position: absolute; right: clamp(1rem, 3vw, 3rem); top: 50%; transform: translateY(-50%); color: var(--dim); font-size: .8rem; font-weight: 700; }
+.github-link { position: absolute; right: clamp(1rem, 3vw, 3rem); top: 50%; transform: translateY(-50%); color: var(--dim); font-size: .8rem; font-weight: 700; text-decoration: none; }
+.github-link:hover { color: var(--ink); text-decoration: underline; }
 @media (max-width: 740px) { .hero { margin-bottom: 1rem; } }
 /* Keep the visual gap around the preview balanced. */
 .hero { height: 60px; min-height: 60px; flex-basis: 60px; margin-bottom: .5rem; }
